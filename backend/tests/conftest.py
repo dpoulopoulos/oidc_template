@@ -28,6 +28,7 @@ from app.models.mixins import CreatedAtMixin, PrimaryKeyMixin, UpdatedAtMixin
 from app.providers import OAuthClient, OAuthRegistry
 from app.providers.google import GOOGLE_METADATA_URL
 from app.repositories import BaseRepository, IdentityRepository, UserRepository
+from app.services import AuthService
 
 ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
 
@@ -374,6 +375,38 @@ def identity_repository(db_session: Session) -> IdentityRepository:
         An identity repository.
     """
     return IdentityRepository(db_session)
+
+
+@pytest.fixture
+def auth_service(db_session: Session) -> AuthService:
+    """Create an auth service on the test's database session.
+
+    Args:
+        db_session: The test's database session.
+
+    Returns:
+        An auth service.
+    """
+    return AuthService(db_session)
+
+
+@pytest.fixture
+def make_user_info() -> Callable[..., OAuthUserInfo]:
+    """Build the profile that a provider returns after a sign-in.
+
+    Returns:
+        A factory that takes OAuthUserInfo fields as keyword arguments. By default the profile has a
+        unique subject and email, and the provider is authoritative for the verified email.
+    """
+
+    def factory(**fields: Any) -> OAuthUserInfo:
+        fields.setdefault("subject", f"subject-{uuid.uuid4().hex}")
+        fields.setdefault("email", f"user-{uuid.uuid4().hex[:12]}@example.com")
+        fields.setdefault("email_verified", True)
+        fields.setdefault("email_authoritative", True)
+        return OAuthUserInfo(**fields)
+
+    return factory
 
 
 # Marks a claim that make_token leaves out of the token.

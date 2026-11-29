@@ -11,6 +11,7 @@ from .base import OAuthClient
 
 # Authlib reads Google's endpoints and signing keys from this document.
 GOOGLE_METADATA_URL = "https://accounts.google.com/.well-known/openid-configuration"
+GMAIL_SUFFIX = "@gmail.com"
 
 
 class GoogleClient(OAuthClient):
@@ -55,7 +56,7 @@ class GoogleClient(OAuthClient):
         Returns:
             The profile. The name and the picture are None when Google does not send them.
         """
-        return OAuthUserInfo.model_validate(
+        info = OAuthUserInfo.model_validate(
             {
                 "subject": claims.get("sub"),
                 "email": claims.get("email"),
@@ -64,3 +65,20 @@ class GoogleClient(OAuthClient):
                 "avatar_url": claims.get("picture"),
             }
         )
+        info.email_authoritative = info.email_verified and _google_owns_the_email(info.email, claims.get("hd"))
+        return info
+
+
+def _google_owns_the_email(email: str, hosted_domain: object) -> bool:
+    """Tell whether Google is authoritative for an email: a Gmail address, or a Google Workspace account.
+
+    See https://developers.google.com/identity/sign-in/web/backend-auth.
+
+    Args:
+        email: The `email` claim.
+        hosted_domain: The `hd` claim. Google sets it only for Workspace accounts.
+
+    Returns:
+        True if Google owns the email's mailbox.
+    """
+    return email.lower().endswith(GMAIL_SUFFIX) or bool(hosted_domain)

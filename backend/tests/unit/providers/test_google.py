@@ -46,6 +46,26 @@ class TestMapClaims:
 
         assert info.email_verified is False
 
+    @pytest.mark.parametrize(
+        ("claims", "authoritative"),
+        [
+            pytest.param({"email": "ada@gmail.com", "email_verified": True}, True, id="gmail"),
+            pytest.param({"email": "Ada@GMAIL.com", "email_verified": True}, True, id="gmail-any-case"),
+            pytest.param({"email": "ada@acme.com", "email_verified": True, "hd": "acme.com"}, True, id="workspace"),
+            pytest.param({"email": "ada@acme.com", "email_verified": True}, False, id="other-domain"),
+            pytest.param({"email": "ada@gmail.com", "email_verified": False}, False, id="unverified-gmail"),
+            pytest.param(
+                {"email": "ada@acme.com", "email_verified": False, "hd": "acme.com"}, False, id="unverified-workspace"
+            ),
+        ],
+    )
+    def test_is_authoritative_only_for_verified_gmail_and_workspace_emails(
+        self, google_client: OAuthClient, claims: dict[str, Any], authoritative: bool
+    ) -> None:
+        info = google_client.map_claims({"sub": "subject-1", **claims})
+
+        assert info.email_authoritative is authoritative
+
     @pytest.mark.parametrize("claim", ["sub", "email"])
     def test_requires_the_subject_and_email(self, google_client: OAuthClient, claim: str) -> None:
         claims = {"sub": "subject-1", "email": "ada@example.com"}
@@ -98,6 +118,7 @@ class TestFetchUserInfo:
             "email_verified": True,
             "full_name": "Ada Lovelace",
             "avatar_url": "https://example.com/ada.png",
+            "email_authoritative": False,
         }
 
     def test_sends_the_code_and_the_pkce_verifier(
