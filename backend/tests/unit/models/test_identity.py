@@ -37,6 +37,23 @@ def test_a_user_can_have_many_identities(make_user: MakeUser, make_identity: Mak
     assert first.user == user
 
 
+def test_the_email_is_not_authoritative_by_default(make_identity: MakeIdentity) -> None:
+    assert make_identity().email_authoritative is False
+
+
+def test_a_row_written_with_sql_is_not_authoritative(make_user: MakeUser, db_session: Session) -> None:
+    user = make_user()
+
+    query = text(
+        "INSERT INTO identity (id, user_id, provider, provider_subject, email) "
+        "VALUES (gen_random_uuid(), :user_id, 'google', 'google-sql', 'ada@example.com') "
+        "RETURNING email_authoritative"
+    )
+    authoritative = db_session.connection().execute(query, {"user_id": user.id}).scalar_one()
+
+    assert authoritative is False
+
+
 def test_an_identity_needs_an_existing_user(db_session: Session) -> None:
     with pytest.raises(IntegrityError):
         db_session.connection().execute(
