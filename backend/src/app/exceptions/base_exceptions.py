@@ -76,3 +76,15 @@ class AuthenticationError(ServiceError):
             message: A message that is safe to return to the client.
         """
         super().__init__(message)
+
+
+class PermissionDeniedError(ServiceError):
+    """Signal that the user is signed in, but is not allowed to do the action."""
+
+    def __init__(self, message: str = "You do not have permission to do this.") -> None:
+        """Initialize a PermissionDeniedError.
+
+        Args:
+            message: A message that is safe to return to the client.
+        """
+        super().__init__(message)
