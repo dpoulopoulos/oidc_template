@@ -1,3 +1,4 @@
+import uuid
 from collections.abc import Callable, Generator
 from typing import Any
 
@@ -5,11 +6,91 @@ import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine, create_engine, make_url, text
+from sqlmodel import Field, Session, SQLModel
 
 from app.api.errors import BASE_EXCEPTION_MAPPINGS, ExceptionMapping, register_exception_handlers
-from app.core.config import Settings
+from app.core.config import Settings, settings
 from app.exceptions import NotFoundError, ServiceError
 from app.main import app
+from app.models.mixins import CreatedAtMixin, PrimaryKeyMixin, UpdatedAtMixin
+from app.repositories import BaseRepository
+
+# Each test run gets its own database, with a short name that is unique per run. It does not derive
+# from POSTGRES_DB, so it can never match, or be truncated into, the database from .env. Concurrent
+# runs on the same server use different names and cannot drop each other's database.
+TEST_DATABASE_NAME = f"pytest_{uuid.uuid4().hex[:12]}"
+# Every Postgres server has this database. It is used to create and drop the test database.
+MAINTENANCE_DATABASE_NAME = "postgres"
+
+
+def database_url(database: str) -> str:
+    """Build a URL to another database on the server configured in .env.
+
+    Args:
+        database: The database name.
+
+    Returns:
+        The URL, with the password included.
+    """
+    url = make_url(str(settings.SQLALCHEMY_DATABASE_URI)).set(database=database)
+    return url.render_as_string(hide_password=False)
+
+
+def create_database(maintenance_engine: Engine, database: str) -> None:
+    """Create an empty database. Never drops one first: if the name is taken, this fails.
+
+    Args:
+        maintenance_engine: An AUTOCOMMIT engine: Postgres cannot create a database inside a transaction.
+        database: The database name.
+    """
+    with maintenance_engine.connect() as connection:
+        connection.execute(text(f'CREATE DATABASE "{database}"'))
+
+
+@pytest.fixture(scope="session")
+def db_engine() -> Generator[Engine]:
+    """Create an empty test database for the test session, and drop it at the end.
+
+    The database is dropped only after this run created it, so a run never deletes a database it does
+    not own.
+
+    Yields:
+        An engine connected to the test database.
+    """
+    maintenance_engine = create_engine(database_url(MAINTENANCE_DATABASE_NAME), isolation_level="AUTOCOMMIT")
+    create_database(maintenance_engine, TEST_DATABASE_NAME)
+    engine = create_engine(database_url(TEST_DATABASE_NAME))
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+        with maintenance_engine.connect() as connection:
+            connection.execute(text(f'DROP DATABASE IF EXISTS "{TEST_DATABASE_NAME}" WITH (FORCE)'))
+        maintenance_engine.dispose()
+
+
+@pytest.fixture
+def db_session(db_engine: Engine) -> Generator[Session]:
+    """Give a test a session inside a transaction that is rolled back when the test ends.
+
+    The session joins the outer transaction through a savepoint, so a commit() in the code under test
+    only releases that savepoint. Nothing a test writes is ever visible to another test.
+
+    Args:
+        db_engine: The test database engine.
+
+    Yields:
+        A database session.
+    """
+    with db_engine.connect() as connection:
+        transaction = connection.begin()
+        session = Session(bind=connection, join_transaction_mode="create_savepoint")
+        try:
+            yield session
+        finally:
+            session.close()
+            transaction.rollback()
 
 
 @pytest.fixture
@@ -126,3 +207,40 @@ def make_route() -> Callable[[list[str]], APIRoute]:
         return APIRoute("/thing", get_thing, tags=list(tags))
 
     return factory
+
+
+class Widget(SQLModel, PrimaryKeyMixin, CreatedAtMixin, UpdatedAtMixin, table=True):
+    """A table that exists only in the tests, to test the generic repository and the mixins."""
+
+    __tablename__ = "test_widget"
+
+    name: str = Field(default="")
+
+
+@pytest.fixture
+def widget_model() -> type[Widget]:
+    """Give the test-only Widget table model.
+
+    Returns:
+        The Widget class.
+    """
+    return Widget
+
+
+@pytest.fixture
+def repository(db_session: Session, widget_model: type[Widget]) -> BaseRepository[Widget]:
+    """Create the test_widget table and a repository for it.
+
+    The table is created on the outer connection, not in the session's savepoint, so a rollback()
+    inside a test keeps it. Postgres DDL is transactional, so the table disappears with the final
+    rollback when the test ends.
+
+    Args:
+        db_session: The test's database session.
+        widget_model: The Widget table model.
+
+    Returns:
+        A repository for the Widget table.
+    """
+    widget_model.__table__.create(db_session.get_bind())  # type: ignore[attr-defined]
+    return BaseRepository(session=db_session, model_class=widget_model)
