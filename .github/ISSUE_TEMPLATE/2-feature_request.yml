@@ -1,0 +1,66 @@
+name: ✨ Feature request
+description: Suggest a new feature or an improvement.
+title: "✨ [Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## ✨ Got an idea?
+        We love new ideas! Tell us what you need and why. 💡
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 😩 What problem does this solve?
+      description: Describe the problem or the need. Start with the "why".
+      placeholder: As a frontend developer, I cannot show the user's avatar because...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: 💡 Proposed solution
+      description: What would you like to happen? Endpoints, models or settings are welcome.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 🔀 Alternatives you considered
+      description: Other ways to solve the problem, and why they are not as good.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 🧩 Area
+      options:
+        - 🔐 OAuth login flow
+        - 👤 Users API
+        - 🗄️ Database / models
+        - ⚙️ Configuration
+        - 🐳 Docker / local dev
+        - 🤖 CI / tooling
+        - ❓ Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 🚦 How important is this to you?
+      options:
+        - 🟢 Nice to have
+        - 🟡 Important
+        - 🔴 Blocking my work
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: 🙋 Contribution
+      options:
+        - label: I want to help build this feature.

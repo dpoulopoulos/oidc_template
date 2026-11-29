@@ -1,0 +1,47 @@
+name: 🧹 Task / maintenance
+description: Refactoring, tech debt, dependency updates, tests or other chores.
+title: "🧹 [Task]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 🧹 Housekeeping
+        Work that keeps the codebase healthy. No new behavior for users. 🛠️
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 🏷️ Kind of task
+      options:
+        - ♻️ Refactor
+        - 📦 Dependency update
+        - 🧪 Tests
+        - 🤖 CI / tooling
+        - 🧱 Tech debt
+        - 🔧 Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 📝 What needs to be done?
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: 🤔 Why?
+      description: What gets better when this is done?
+    validations:
+      required: true
+
+  - type: textarea
+    id: done
+    attributes:
+      label: 🏁 Definition of done
+      description: How do we know the task is complete?
+      placeholder: |
+        - [ ] ...
+        - [ ] `make lint` and `make test-unit` pass

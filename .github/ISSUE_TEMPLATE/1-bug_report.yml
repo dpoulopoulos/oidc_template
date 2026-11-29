@@ -1,0 +1,110 @@
+name: 🐛 Bug report
+description: Something does not work as it should.
+title: "🐛 [Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 🐛 Thanks for reporting a bug!
+        Please fill in the form below. Clear details help us fix it faster. 🙏
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 📝 What happened?
+      description: A clear and short description of the bug.
+      placeholder: After I sign in with Google, the callback redirects to the frontend with `?error=invalid_state`.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 🔁 Steps to reproduce
+      description: How can we see the bug ourselves?
+      placeholder: |
+        1. Run `make dev`
+        2. Open `http://localhost:8000/api/v1/auth/google/authorize`
+        3. Sign in with Google
+        4. See the error
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: ✅ Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: ❌ Actual behavior
+      description: What happened instead?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 🧩 Area
+      description: Which part of the backend is affected?
+      options:
+        - 🔐 OAuth login flow (authorize / callback / token)
+        - 👤 Users API
+        - 🗄️ Database / migrations
+        - ⚙️ Configuration / settings
+        - 🐳 Docker / local dev
+        - 🤖 CI / GitHub Actions
+        - ❓ Not sure / other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: provider
+    attributes:
+      label: 🌐 OAuth provider
+      description: Which provider was used, if any?
+      options:
+        - Google
+        - Not related to a provider
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: 🌍 Environment
+      options:
+        - local
+        - staging
+        - production
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 🏷️ Commit or version
+      description: Run `git rev-parse --short HEAD` and paste the result.
+      placeholder: a1b2c3d
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 📜 Logs
+      description: Paste any relevant log output. It is formatted as code automatically.
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: ☑️ Before you submit
+      options:
+        - label: 🔎 I searched the existing issues and found no duplicate.
+          required: true
+        - label: 🙈 I removed all secrets (client secrets, access tokens, cookies, `.env` values) from this report.
+          required: true

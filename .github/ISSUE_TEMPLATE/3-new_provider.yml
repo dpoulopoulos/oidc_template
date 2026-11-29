@@ -1,0 +1,69 @@
+name: 🔑 New OAuth provider
+description: Ask for support for another sign-in provider (GitHub, Microsoft, Apple...).
+title: "🔑 [Provider]: Add "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 🔑 Add a new sign-in provider
+        Each provider is one class in `app/providers/`, one enum value and its settings.
+        Help us by filling in what you know. 🧭
+
+  - type: input
+    id: provider
+    attributes:
+      label: 🌐 Provider name
+      placeholder: GitHub
+    validations:
+      required: true
+
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: 📐 Protocol
+      description: Does the provider support OpenID Connect (it returns a signed ID token)?
+      options:
+        - ✅ OpenID Connect (ID token)
+        - 🔁 OAuth 2.0 only (user info from an API call)
+        - 🤷 Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: email-verified
+    attributes:
+      label: 📧 Verified email
+      description: Our linking rules need a verified email. Does the provider say if the email is verified?
+      options:
+        - ✅ Yes, in the ID token or user info
+        - 🔁 Yes, but it needs an extra API call
+        - ❌ No
+        - 🤷 Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: docs
+    attributes:
+      label: 📚 Provider docs
+      description: Links to the provider's OAuth / OIDC docs (endpoints, scopes, JWKS).
+      placeholder: |
+        - Authorization endpoint: ...
+        - Token endpoint: ...
+        - Scopes: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: use-case
+    attributes:
+      label: 🎯 Why do you need it?
+      description: Who are your users, and why do they prefer this provider?
+
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: 🙋 Contribution
+      options:
+        - label: I want to help build this provider.

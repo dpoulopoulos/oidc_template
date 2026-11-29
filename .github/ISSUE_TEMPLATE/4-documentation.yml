@@ -1,0 +1,39 @@
+name: 📚 Documentation
+description: Something in the docs is missing, wrong or unclear.
+title: "📚 [Docs]: "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 📚 Help us improve the docs
+        Good docs make everyone's life easier. Thank you! 💛
+
+  - type: input
+    id: location
+    attributes:
+      label: 📍 Where?
+      description: The file, section or link.
+      placeholder: README.md → "Set up Google Cloud Console"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 🏷️ What kind of problem?
+      options:
+        - 🕳️ Missing
+        - ❌ Wrong or out of date
+        - 😵 Unclear
+        - ✏️ Typo
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 📝 Description
+      description: What is the problem, and what should the docs say?
+    validations:
+      required: true

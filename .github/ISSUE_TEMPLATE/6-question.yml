@@ -1,0 +1,33 @@
+name: ❓ Question
+description: Ask how something works or how to use it.
+title: "❓ [Question]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## ❓ Ask away!
+        There are no silly questions. 🤗 Please check the README first.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: 💬 Your question
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: 🧭 Context
+      description: What are you trying to do? What did you already try?
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: ☑️ Before you submit
+      options:
+        - label: 📖 I read the README.
+          required: true
+        - label: 🔎 I searched the existing issues.
+          required: true
