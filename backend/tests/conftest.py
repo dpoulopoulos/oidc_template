@@ -17,11 +17,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, make_url, text
 from sqlmodel import Field, Session, SQLModel
 
-from app.api.deps import get_db, get_oauth_registry
+from app.api.deps import CurrentSuperuser, CurrentUser, get_db, get_oauth_registry
 from app.api.errors import BASE_EXCEPTION_MAPPINGS, ExceptionMapping, register_exception_handlers
 from app.api.session import add_session_middleware
 from app.core.config import Settings, settings
-from app.core.security import ALGORITHM, TokenType
+from app.core.security import ALGORITHM, TokenType, create_session_token
 from app.exceptions import NotFoundError, ServiceError
 from app.main import app
 from app.models import Identity, OAuthProvider, OAuthUserInfo, User
@@ -747,3 +747,44 @@ def start_api_login(api_client: TestClient) -> Callable[[], dict[str, str]]:
         return dict(parse_qsl(urlsplit(response.headers["location"]).query))
 
     return start
+
+
+@pytest.fixture
+def make_auth_headers() -> Callable[[User], dict[str, str]]:
+    """Build the Authorization header that signs a user in.
+
+    Returns:
+        A function that takes a user, and returns the header with a new session token.
+    """
+
+    def build(user: User) -> dict[str, str]:
+        return {"Authorization": f"Bearer {create_session_token(user.id)}"}
+
+    return build
+
+
+@pytest.fixture
+def protected_client(db_session: Session) -> TestClient:
+    """Build a throwaway app with one route per current-user dependency, on the test's database session.
+
+    GET /me needs a signed-in user, and GET /admin needs a superuser. Both return the user's ID.
+
+    Args:
+        db_session: The test's database session.
+
+    Returns:
+        A test client.
+    """
+    protected_app = FastAPI()
+    register_exception_handlers(protected_app, [BASE_EXCEPTION_MAPPINGS])
+    protected_app.dependency_overrides[get_db] = lambda: db_session
+
+    @protected_app.get("/me")
+    def me(user: CurrentUser) -> uuid.UUID:
+        return user.id
+
+    @protected_app.get("/admin")
+    def admin(user: CurrentSuperuser) -> uuid.UUID:
+        return user.id
+
+    return TestClient(protected_app)

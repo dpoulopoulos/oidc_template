@@ -1,3 +1,5 @@
+import uuid
+
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
@@ -100,11 +102,44 @@ class AuthService:
             AuthenticationError: If the code is not a valid login code, or its user no longer exists or
                 is inactive.
         """
-        user = self.users.get_by_id(decode_token(code, TokenType.LOGIN_CODE))
+        user = self._active_user(decode_token(code, TokenType.LOGIN_CODE))
+        return create_session_token(user.id)
+
+    def get_session_user(self, token: str) -> User:
+        """Find the user of a session token. Runs on every request that needs a signed-in user.
+
+        The user is read from the database each time, so deleting or deactivating a user ends their
+        sessions at once.
+
+        Args:
+            token: The session token from the Authorization header.
+
+        Returns:
+            The user.
+
+        Raises:
+            AuthenticationError: If the token is not a valid session token, or its user no longer exists
+                or is inactive.
+        """
+        return self._active_user(decode_token(token, TokenType.SESSION))
+
+    def _active_user(self, user_id: uuid.UUID) -> User:
+        """Load a user that must exist and be active.
+
+        Args:
+            user_id: The user's ID, from a checked token.
+
+        Returns:
+            The user.
+
+        Raises:
+            AuthenticationError: If the user does not exist or is inactive.
+        """
+        user = self.users.get_by_id(user_id)
         if user is None:
             raise AuthenticationError
         self._check_active(user)
-        return create_session_token(user.id)
+        return user
 
     def _create_user(self, info: OAuthUserInfo) -> User:
         """Create a user from a provider's profile. Flushes, but does not commit.
