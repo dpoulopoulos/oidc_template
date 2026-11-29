@@ -1,8 +1,11 @@
 import uuid
 from collections.abc import Callable, Generator
+from pathlib import Path
 from typing import Any
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
@@ -15,6 +18,8 @@ from app.exceptions import NotFoundError, ServiceError
 from app.main import app
 from app.models.mixins import CreatedAtMixin, PrimaryKeyMixin, UpdatedAtMixin
 from app.repositories import BaseRepository
+
+ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
 
 # Each test run gets its own database, with a short name that is unique per run. It does not derive
 # from POSTGRES_DB, so it can never match, or be truncated into, the database from .env. Concurrent
@@ -48,9 +53,25 @@ def create_database(maintenance_engine: Engine, database: str) -> None:
         connection.execute(text(f'CREATE DATABASE "{database}"'))
 
 
+def run_migrations(engine: Engine) -> None:
+    """Apply every migration to the database behind the engine.
+
+    Args:
+        engine: The engine of the database to migrate.
+    """
+    config = Config(str(ALEMBIC_INI))
+    with engine.begin() as connection:
+        # env.py uses this connection instead of the database URL from the settings.
+        config.attributes["connection"] = connection
+        command.upgrade(config, "head")
+
+
 @pytest.fixture(scope="session")
 def db_engine() -> Generator[Engine]:
-    """Create an empty test database for the test session, and drop it at the end.
+    """Create a test database with every migration applied, and drop it at the end of the session.
+
+    The schema comes from the migrations, not from the models, so the tests also run against
+    what production gets.
 
     The database is dropped only after this run created it, so a run never deletes a database it does
     not own.
@@ -62,6 +83,7 @@ def db_engine() -> Generator[Engine]:
     create_database(maintenance_engine, TEST_DATABASE_NAME)
     engine = create_engine(database_url(TEST_DATABASE_NAME))
     try:
+        run_migrations(engine)
         yield engine
     finally:
         engine.dispose()
