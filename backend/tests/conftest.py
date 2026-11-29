@@ -29,7 +29,7 @@ from app.models.mixins import CreatedAtMixin, PrimaryKeyMixin, UpdatedAtMixin
 from app.providers import OAuthClient, OAuthRegistry
 from app.providers.google import GOOGLE_METADATA_URL
 from app.repositories import BaseRepository, IdentityRepository, UserRepository
-from app.services import AuthService
+from app.services import AuthService, UserService
 
 ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
 
@@ -389,6 +389,19 @@ def auth_service(db_session: Session) -> AuthService:
         An auth service.
     """
     return AuthService(db_session)
+
+
+@pytest.fixture
+def user_service(db_session: Session) -> UserService:
+    """Create a users service on the test's database session.
+
+    Args:
+        db_session: The test's database session.
+
+    Returns:
+        A users service.
+    """
+    return UserService(db_session)
 
 
 @pytest.fixture
