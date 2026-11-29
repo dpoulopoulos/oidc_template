@@ -61,3 +61,18 @@ class ConflictError(ServiceError):
         super().__init__(self._with_detail(message, detail))
         self.resource = resource
         self.identifier = identifier
+
+
+class AuthenticationError(ServiceError):
+    """Signal that the request does not prove who the user is.
+
+    The message never says which check failed, so a client cannot learn what to change in a forged token.
+    """
+
+    def __init__(self, message: str = "Could not validate the credentials.") -> None:
+        """Initialize an AuthenticationError.
+
+        Args:
+            message: A message that is safe to return to the client.
+        """
+        super().__init__(message)

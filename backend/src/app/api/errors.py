@@ -6,7 +6,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ExceptionHandler
 
-from app.exceptions import ConflictError, NotFoundError, ServiceError, ValidationError
+from app.exceptions import AuthenticationError, ConflictError, NotFoundError, ServiceError, ValidationError
 
 type ExceptionMapping = Mapping[type[ServiceError], int]
 
@@ -15,6 +15,7 @@ type ExceptionMapping = Mapping[type[ServiceError], int]
 BASE_EXCEPTION_MAPPINGS: ExceptionMapping = {
     NotFoundError: status.HTTP_404_NOT_FOUND,
     ValidationError: status.HTTP_400_BAD_REQUEST,
+    AuthenticationError: status.HTTP_401_UNAUTHORIZED,
     ConflictError: status.HTTP_409_CONFLICT,
 }
 

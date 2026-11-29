@@ -4,7 +4,7 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 
-from app.exceptions import ConflictError, NotFoundError, ServiceError, ValidationError
+from app.exceptions import AuthenticationError, ConflictError, NotFoundError, ServiceError, ValidationError
 
 MakeErrorClient = Callable[..., TestClient]
 
@@ -14,6 +14,7 @@ MakeErrorClient = Callable[..., TestClient]
     [
         (NotFoundError("User"), status.HTTP_404_NOT_FOUND, "User not found."),
         (ValidationError("Bad input."), status.HTTP_400_BAD_REQUEST, "Bad input."),
+        (AuthenticationError(), status.HTTP_401_UNAUTHORIZED, "Could not validate the credentials."),
         (
             ConflictError("User", "a@b.com"),
             status.HTTP_409_CONFLICT,
