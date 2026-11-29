@@ -99,6 +99,56 @@ class TestSignIn:
 
         assert user.email == info.email
 
+    @pytest.mark.parametrize("authoritative", [True, False])
+    def test_stores_whether_the_email_was_authoritative(
+        self,
+        auth_service: AuthService,
+        make_user_info: MakeUserInfo,
+        identity_repository: IdentityRepository,
+        authoritative: bool,
+    ) -> None:
+        info = make_user_info(email_authoritative=authoritative)
+
+        auth_service.sign_in(OAuthProvider.GOOGLE, info)
+
+        identity = identity_repository.get_by_provider_subject(OAuthProvider.GOOGLE, info.subject)
+        assert identity is not None
+        assert identity.email_authoritative is authoritative
+
+    def test_updates_whether_the_email_of_a_known_identity_is_authoritative(
+        self, auth_service: AuthService, make_user_info: MakeUserInfo, make_identity: MakeIdentity
+    ) -> None:
+        identity = make_identity(email_authoritative=False)
+
+        auth_service.sign_in(OAuthProvider.GOOGLE, make_user_info(subject=identity.provider_subject))
+
+        assert identity.email_authoritative is True
+
+    def test_links_to_a_user_whose_identities_were_all_authoritative(
+        self, auth_service: AuthService, make_user_info: MakeUserInfo, make_identity: MakeIdentity
+    ) -> None:
+        identity = make_identity(email_authoritative=True)
+
+        user = auth_service.sign_in(OAuthProvider.GOOGLE, make_user_info(email=identity.email))
+
+        assert user.id == identity.user_id
+
+    def test_refuses_to_link_to_a_user_with_a_non_authoritative_identity(
+        self,
+        auth_service: AuthService,
+        make_user_info: MakeUserInfo,
+        make_identity: MakeIdentity,
+        identity_repository: IdentityRepository,
+    ) -> None:
+        # The user may have signed up with a stale mailbox. An authoritative email now does not prove
+        # that the same person made that account.
+        identity = make_identity(email_authoritative=False)
+
+        with pytest.raises(AuthenticationError):
+            auth_service.sign_in(OAuthProvider.GOOGLE, make_user_info(email=identity.email))
+
+        assert len(identity_repository.list_by_user(identity.user_id)) == 1
+
     def test_refuses_an_unverified_email(
         self, auth_service: AuthService, make_user_info: MakeUserInfo, user_repository: UserRepository
     ) -> None:
@@ -158,7 +208,7 @@ class TestSignIn:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         # Another callback for the same account committed the identity after this one looked for it.
-        identity = make_identity()
+        identity = make_identity(email_authoritative=True)
         db_session.commit()
         monkeypatch.setattr(auth_service.identities, "get_by_provider_subject", lambda *_: None)
 
