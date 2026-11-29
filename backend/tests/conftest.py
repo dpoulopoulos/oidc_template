@@ -1,8 +1,10 @@
 import uuid
 from collections.abc import Callable, Generator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import jwt
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -14,6 +16,7 @@ from sqlmodel import Field, Session, SQLModel
 
 from app.api.errors import BASE_EXCEPTION_MAPPINGS, ExceptionMapping, register_exception_handlers
 from app.core.config import Settings, settings
+from app.core.security import ALGORITHM, TokenType
 from app.exceptions import NotFoundError, ServiceError
 from app.main import app
 from app.models import Identity, OAuthProvider, User
@@ -344,3 +347,58 @@ def identity_repository(db_session: Session) -> IdentityRepository:
         An identity repository.
     """
     return IdentityRepository(db_session)
+
+
+# Marks a claim that make_token leaves out of the token.
+OMIT = object()
+
+
+@pytest.fixture
+def make_token() -> Callable[..., str]:
+    """Build tokens by hand, to test how decode_token treats tokens that create_token never makes.
+
+    Returns:
+        A factory that takes claim overrides as keyword arguments, and an optional `key` and
+        `algorithm`. By default it builds a valid session token for a new user ID, signed like
+        create_token signs it. A claim set to OMIT is left out.
+    """
+
+    def factory(key: str | None = settings.SECRET_KEY, algorithm: str = ALGORITHM, **overrides: Any) -> str:
+        now = datetime.now(UTC)
+        claims: dict[str, Any] = {
+            "sub": str(uuid.uuid4()),
+            "type": TokenType.SESSION.value,
+            "iat": now,
+            "exp": now + timedelta(hours=1),
+        }
+        claims.update(overrides)
+        claims = {name: value for name, value in claims.items() if value is not OMIT}
+        return jwt.encode(claims, key, algorithm=algorithm)
+
+    return factory
+
+
+@pytest.fixture
+def omit() -> object:
+    """Give the marker that tells make_token to leave a claim out.
+
+    Returns:
+        The OMIT marker.
+    """
+    return OMIT
+
+
+@pytest.fixture
+def token_lifetime() -> Callable[[str], timedelta]:
+    """Read how long a token is valid for.
+
+    Returns:
+        A function that takes a token signed with SECRET_KEY, and returns the time between its
+        `iat` and `exp` claims.
+    """
+
+    def read(token: str) -> timedelta:
+        claims = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
+        return timedelta(seconds=claims["exp"] - claims["iat"])
+
+    return read
