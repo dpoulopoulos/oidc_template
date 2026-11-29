@@ -2,11 +2,12 @@ from collections.abc import Generator
 from typing import Annotated
 
 from fastapi import Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlmodel import Session
 
 from app.core.db import engine
-from app.exceptions import NotFoundError
-from app.models import OAuthProvider
+from app.exceptions import AuthenticationError, NotFoundError, PermissionDeniedError
+from app.models import OAuthProvider, User
 from app.providers import OAuthClient, OAuthRegistry, oauth_registry
 from app.services import AuthService
 
@@ -74,3 +75,52 @@ def get_auth_service(session: SessionDep) -> AuthService:
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+
+
+# auto_error=False lets get_current_user refuse a missing or non-Bearer header with the same 401 as a
+# bad token.
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)], auth_service: AuthServiceDep
+) -> User:
+    """Give the user of the request's session token.
+
+    Args:
+        credentials: The Bearer token from the Authorization header, or None if there is none.
+        auth_service: The auth service.
+
+    Returns:
+        The signed-in user.
+
+    Raises:
+        AuthenticationError: If the header is missing, the token is not a valid session token, or the user
+            no longer exists or is inactive.
+    """
+    if credentials is None:
+        raise AuthenticationError
+    return auth_service.get_session_user(credentials.credentials)
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_current_superuser(user: CurrentUser) -> User:
+    """Give the signed-in user, if they are a superuser.
+
+    Args:
+        user: The signed-in user.
+
+    Returns:
+        The user.
+
+    Raises:
+        PermissionDeniedError: If the user is not a superuser.
+    """
+    if not user.is_superuser:
+        raise PermissionDeniedError
+    return user
+
+
+CurrentSuperuser = Annotated[User, Depends(get_current_superuser)]

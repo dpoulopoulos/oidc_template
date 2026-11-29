@@ -223,3 +223,18 @@ class TestExchangeLoginCode:
 
         with pytest.raises(AuthenticationError):
             auth_service.exchange_login_code(code)
+
+
+class TestGetSessionUser:
+    def test_returns_the_user_of_a_session_token(self, auth_service: AuthService, make_user: MakeUser) -> None:
+        user = make_user()
+
+        assert auth_service.get_session_user(create_session_token(user.id)).id == user.id
+
+    def test_refuses_a_login_code(self, auth_service: AuthService, make_user: MakeUser) -> None:
+        with pytest.raises(AuthenticationError):
+            auth_service.get_session_user(create_login_code(make_user().id))
+
+    def test_refuses_an_inactive_user(self, auth_service: AuthService, make_user: MakeUser) -> None:
+        with pytest.raises(AuthenticationError):
+            auth_service.get_session_user(create_session_token(make_user(is_active=False).id))
