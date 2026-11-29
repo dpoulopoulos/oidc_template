@@ -9,5 +9,5 @@ def test_the_tests_run_on_the_migrated_test_database(db_session: Session) -> Non
 
     # Never the database from .env: the tests must not touch dev data.
     assert connection.engine.url.database != settings.POSTGRES_DB
-    # Alembic creates its version table on the first upgrade, even when there are no revisions yet.
+    # Alembic creates its version table on the first upgrade.
     assert inspect(connection).has_table("alembic_version")

@@ -16,6 +16,7 @@ from app.api.errors import BASE_EXCEPTION_MAPPINGS, ExceptionMapping, register_e
 from app.core.config import Settings, settings
 from app.exceptions import NotFoundError, ServiceError
 from app.main import app
+from app.models import Identity, OAuthProvider, User
 from app.models.mixins import CreatedAtMixin, PrimaryKeyMixin, UpdatedAtMixin
 from app.repositories import BaseRepository
 
@@ -266,3 +267,55 @@ def repository(db_session: Session, widget_model: type[Widget]) -> BaseRepositor
     """
     widget_model.__table__.create(db_session.get_bind())  # type: ignore[attr-defined]
     return BaseRepository(session=db_session, model_class=widget_model)
+
+
+@pytest.fixture
+def make_user(db_session: Session) -> Callable[..., User]:
+    """Build users and write them to the test database.
+
+    Args:
+        db_session: The test's database session.
+
+    Returns:
+        A factory that takes User fields as keyword arguments, and returns the flushed user.
+        Every user gets a unique email unless the test gives one.
+    """
+
+    def factory(**fields: Any) -> User:
+        fields.setdefault("email", f"user-{uuid.uuid4().hex[:12]}@example.com")
+        user = User(**fields)
+        db_session.add(user)
+        db_session.flush()
+        db_session.refresh(user)
+        return user
+
+    return factory
+
+
+@pytest.fixture
+def make_identity(db_session: Session, make_user: Callable[..., User]) -> Callable[..., Identity]:
+    """Build identities and write them to the test database.
+
+    Args:
+        db_session: The test's database session.
+        make_user: Builds the owner when the test does not give one.
+
+    Returns:
+        A factory that takes Identity fields as keyword arguments, and returns the flushed identity.
+        It links the identity to a new user unless the test gives a `user`, and gives it a unique
+        subject unless the test gives a `provider_subject`.
+    """
+
+    def factory(user: User | None = None, **fields: Any) -> Identity:
+        owner = user if user is not None else make_user()
+        fields.setdefault("provider", OAuthProvider.GOOGLE)
+        fields.setdefault("provider_subject", f"subject-{uuid.uuid4().hex}")
+        fields.setdefault("email", owner.email)
+        identity = Identity(user_id=owner.id, **fields)
+        db_session.add(identity)
+        db_session.flush()
+        db_session.refresh(identity)
+        return identity
+
+    return factory
+
