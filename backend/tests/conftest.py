@@ -8,13 +8,14 @@ import jwt
 import pytest
 from alembic import command
 from alembic.config import Config
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, make_url, text
 from sqlmodel import Field, Session, SQLModel
 
 from app.api.errors import BASE_EXCEPTION_MAPPINGS, ExceptionMapping, register_exception_handlers
+from app.api.session import add_session_middleware
 from app.core.config import Settings, settings
 from app.core.security import ALGORITHM, TokenType
 from app.exceptions import NotFoundError, ServiceError
@@ -177,6 +178,27 @@ def client() -> Generator[TestClient]:
     """
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def make_session_client() -> Callable[[Settings], TestClient]:
+    """Build a throwaway app with the session middleware and one route, GET /write, that writes to the session.
+
+    Returns:
+        A factory that takes the settings for the middleware, and returns a test client.
+    """
+
+    def factory(app_settings: Settings) -> TestClient:
+        session_app = FastAPI()
+        add_session_middleware(session_app, app_settings)
+
+        @session_app.get("/write")
+        def write(request: Request) -> None:
+            request.session["key"] = "value"
+
+        return TestClient(session_app)
+
+    return factory
 
 
 class WidgetNotFoundError(NotFoundError):
