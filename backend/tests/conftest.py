@@ -18,7 +18,7 @@ from app.exceptions import NotFoundError, ServiceError
 from app.main import app
 from app.models import Identity, OAuthProvider, User
 from app.models.mixins import CreatedAtMixin, PrimaryKeyMixin, UpdatedAtMixin
-from app.repositories import BaseRepository
+from app.repositories import BaseRepository, UserRepository
 
 ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
 
@@ -319,3 +319,15 @@ def make_identity(db_session: Session, make_user: Callable[..., User]) -> Callab
 
     return factory
 
+
+@pytest.fixture
+def user_repository(db_session: Session) -> UserRepository:
+    """Create a user repository on the test's database session.
+
+    Args:
+        db_session: The test's database session.
+
+    Returns:
+        A user repository.
+    """
+    return UserRepository(db_session)
