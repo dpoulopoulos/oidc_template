@@ -3,8 +3,8 @@ import uuid
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
-from app.core.security import TokenType, create_session_token, decode_token
-from app.exceptions import AuthenticationError
+from app.core.security import TokenType, create_link_code, create_session_token, decode_link_code, decode_token
+from app.exceptions import AuthenticationError, IdentityInUseError
 from app.models import Identity, OAuthProvider, OAuthUserInfo, User
 from app.repositories import IdentityRepository, UserRepository
 
@@ -165,6 +165,70 @@ class AuthService:
             raise AuthenticationError
         self._check_active(user)
         return user
+
+    def issue_link_code(self, user_id: uuid.UUID, provider: OAuthProvider, info: OAuthUserInfo) -> str:
+        """Create the link code that the callback gives the frontend after a link.
+
+        Args:
+            user_id: The user who started the link, from the session cookie.
+            provider: The provider of the new identity.
+            info: The profile from the provider's ID token.
+
+        Returns:
+            The link code.
+
+        Raises:
+            AuthenticationError: If the email is not verified.
+        """
+        if not info.email_verified:
+            raise AuthenticationError
+        return create_link_code(user_id, provider, info)
+
+    def confirm_link(self, user: User, code: str) -> Identity:
+        """Add the identity in a link code to the signed-in user.
+
+        Explicit linking needs no matching or authoritative email: the user proved both accounts.
+
+        Args:
+            user: The signed-in user, from the Bearer token.
+            code: The link code from the callback redirect.
+
+        Returns:
+            The linked identity.
+
+        Raises:
+            AuthenticationError: If the code is not a valid link code, or another user started the link.
+                The second case is linking CSRF: someone sent this browser a link they started.
+            IdentityInUseError: If the provider account is linked to another user.
+        """
+        link = decode_link_code(code)
+        if link.user_id != user.id:
+            raise AuthenticationError
+
+        identity = self.identities.get_by_provider_subject(link.provider, link.provider_subject)
+        if identity is not None and identity.user_id != user.id:
+            raise IdentityInUseError(link.provider.value)
+        if identity is None:
+            identity = Identity(
+                user_id=user.id,
+                provider=link.provider,
+                provider_subject=link.provider_subject,
+                email=link.email,
+                email_authoritative=link.email_authoritative,
+            )
+        else:
+            identity.email = link.email
+            identity.email_authoritative = link.email_authoritative
+
+        try:
+            self.identities.add(identity)
+            self.session.commit()
+        except IntegrityError as exc:
+            # A concurrent sign-in or link for the same account committed first.
+            self.session.rollback()
+            raise IdentityInUseError(link.provider.value) from exc
+        self.identities.refresh(identity)
+        return identity
 
     def _create_user(self, info: OAuthUserInfo) -> User:
         """Create a user from a provider's profile. Flushes, but does not commit.

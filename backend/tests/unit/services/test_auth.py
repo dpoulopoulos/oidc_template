@@ -4,8 +4,16 @@ from datetime import timedelta
 import pytest
 from sqlmodel import Session
 
-from app.core.security import TokenType, create_login_code, create_session_token, create_token, decode_token
-from app.exceptions import AuthenticationError
+from app.core.security import (
+    TokenType,
+    create_link_code,
+    create_login_code,
+    create_session_token,
+    create_token,
+    decode_link_code,
+    decode_token,
+)
+from app.exceptions import AuthenticationError, IdentityInUseError
 from app.models import Identity, OAuthProvider, OAuthUserInfo, User
 from app.repositories import IdentityRepository, UserRepository
 from app.services import AuthService
@@ -288,3 +296,117 @@ class TestGetSessionUser:
     def test_refuses_an_inactive_user(self, auth_service: AuthService, make_user: MakeUser) -> None:
         with pytest.raises(AuthenticationError):
             auth_service.get_session_user(create_session_token(make_user(is_active=False).id))
+
+
+class TestIssueLinkCode:
+    def test_carries_the_user_and_the_identity(
+        self, auth_service: AuthService, make_user: MakeUser, make_user_info: MakeUserInfo
+    ) -> None:
+        user = make_user()
+        info = make_user_info(email_authoritative=False)
+
+        link = decode_link_code(auth_service.issue_link_code(user.id, OAuthProvider.GOOGLE, info))
+
+        assert link.user_id == user.id
+        assert link.provider_subject == info.subject
+        assert link.email_authoritative is False
+
+    def test_refuses_an_unverified_email(
+        self, auth_service: AuthService, make_user: MakeUser, make_user_info: MakeUserInfo
+    ) -> None:
+        with pytest.raises(AuthenticationError):
+            auth_service.issue_link_code(make_user().id, OAuthProvider.GOOGLE, make_user_info(email_verified=False))
+
+
+class TestConfirmLink:
+    def test_links_the_identity_to_the_user(
+        self,
+        auth_service: AuthService,
+        make_user: MakeUser,
+        make_user_info: MakeUserInfo,
+        identity_repository: IdentityRepository,
+    ) -> None:
+        user = make_user()
+        info = make_user_info(email="other@example.com", email_authoritative=False)
+
+        identity = auth_service.confirm_link(user, create_link_code(user.id, OAuthProvider.GOOGLE, info))
+
+        assert identity.user_id == user.id
+        assert identity.provider_subject == info.subject
+        assert identity.email == "other@example.com"
+        assert identity.email_authoritative is False
+        assert [found.id for found in identity_repository.list_by_user(user.id)] == [identity.id]
+
+    def test_refuses_a_code_that_another_user_started(
+        self,
+        auth_service: AuthService,
+        make_user: MakeUser,
+        make_user_info: MakeUserInfo,
+        identity_repository: IdentityRepository,
+    ) -> None:
+        # The code is in this browser, but someone else started the link: this is linking CSRF.
+        user = make_user()
+        code = create_link_code(make_user().id, OAuthProvider.GOOGLE, make_user_info())
+
+        with pytest.raises(AuthenticationError):
+            auth_service.confirm_link(user, code)
+
+        assert identity_repository.list_by_user(user.id) == []
+
+    def test_refuses_another_token_type(self, auth_service: AuthService, make_user: MakeUser) -> None:
+        user = make_user()
+
+        with pytest.raises(AuthenticationError):
+            auth_service.confirm_link(user, create_login_code(user.id))
+
+    def test_refuses_an_identity_linked_to_another_user(
+        self,
+        auth_service: AuthService,
+        make_user: MakeUser,
+        make_user_info: MakeUserInfo,
+        make_identity: MakeIdentity,
+    ) -> None:
+        user = make_user()
+        taken = make_identity()
+        code = create_link_code(user.id, OAuthProvider.GOOGLE, make_user_info(subject=taken.provider_subject))
+
+        with pytest.raises(IdentityInUseError):
+            auth_service.confirm_link(user, code)
+
+        assert taken.user_id != user.id
+
+    def test_accepts_an_identity_the_user_already_has(
+        self,
+        auth_service: AuthService,
+        make_user_info: MakeUserInfo,
+        make_identity: MakeIdentity,
+    ) -> None:
+        identity = make_identity()
+        info = make_user_info(subject=identity.provider_subject, email="new@example.com")
+
+        linked = auth_service.confirm_link(
+            identity.user, create_link_code(identity.user_id, OAuthProvider.GOOGLE, info)
+        )
+
+        assert linked.id == identity.id
+        assert linked.email == "new@example.com"
+
+    def test_refuses_an_identity_that_a_concurrent_link_created(
+        self,
+        auth_service: AuthService,
+        make_user: MakeUser,
+        make_user_info: MakeUserInfo,
+        make_identity: MakeIdentity,
+        db_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        user = make_user()
+        taken = make_identity()
+        db_session.commit()
+        monkeypatch.setattr(auth_service.identities, "get_by_provider_subject", lambda *_: None)
+        code = create_link_code(user.id, OAuthProvider.GOOGLE, make_user_info(subject=taken.provider_subject))
+
+        with pytest.raises(IdentityInUseError):
+            auth_service.confirm_link(user, code)
+
+        assert auth_service.identities.get_by_id(taken.id) is not None
