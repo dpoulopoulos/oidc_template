@@ -18,7 +18,7 @@ from app.exceptions import NotFoundError, ServiceError
 from app.main import app
 from app.models import Identity, OAuthProvider, User
 from app.models.mixins import CreatedAtMixin, PrimaryKeyMixin, UpdatedAtMixin
-from app.repositories import BaseRepository, UserRepository
+from app.repositories import BaseRepository, IdentityRepository, UserRepository
 
 ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
 
@@ -331,3 +331,16 @@ def user_repository(db_session: Session) -> UserRepository:
         A user repository.
     """
     return UserRepository(db_session)
+
+
+@pytest.fixture
+def identity_repository(db_session: Session) -> IdentityRepository:
+    """Create an identity repository on the test's database session.
+
+    Args:
+        db_session: The test's database session.
+
+    Returns:
+        An identity repository.
+    """
+    return IdentityRepository(db_session)
