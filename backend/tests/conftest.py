@@ -3,12 +3,15 @@ from collections.abc import Callable, Generator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
+import httpx2
 import jwt
 import pytest
 from alembic import command
 from alembic.config import Config
-from fastapi import FastAPI, Request
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import FastAPI, Request, Response, status
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, make_url, text
@@ -20,8 +23,10 @@ from app.core.config import Settings, settings
 from app.core.security import ALGORITHM, TokenType
 from app.exceptions import NotFoundError, ServiceError
 from app.main import app
-from app.models import Identity, OAuthProvider, User
+from app.models import Identity, OAuthProvider, OAuthUserInfo, User
 from app.models.mixins import CreatedAtMixin, PrimaryKeyMixin, UpdatedAtMixin
+from app.providers import OAuthClient, OAuthRegistry
+from app.providers.google import GOOGLE_METADATA_URL
 from app.repositories import BaseRepository, IdentityRepository, UserRepository
 
 ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
@@ -424,3 +429,230 @@ def token_lifetime() -> Callable[[str], timedelta]:
         return timedelta(seconds=claims["exp"] - claims["iat"])
 
     return read
+
+
+# Fake values for Google's OIDC endpoints. The URLs only need to match what the fake metadata says.
+GOOGLE_ISSUER = "https://accounts.google.com"
+GOOGLE_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+GOOGLE_CLIENT_ID = "test-client-id.apps.googleusercontent.com"
+GOOGLE_KEY_ID = "test-key"
+# The redirect URI that the throwaway Google app below gives to Google.
+GOOGLE_CALLBACK_URL = "http://testserver/callback"
+
+
+class FakeGoogle:
+    """Google's OIDC endpoints, faked behind an HTTP transport, so the tests never call Google.
+
+    The metadata and the JWKS answer every request. The token endpoint answers with an error until a
+    test sets an answer, because the ID token in it must carry the nonce of the test's own login. Any
+    other request fails the test.
+    """
+
+    def __init__(self, signing_key: rsa.RSAPrivateKey) -> None:
+        """Initialize a FakeGoogle.
+
+        Args:
+            signing_key: The key that signs the ID tokens. Its public part is in the JWKS.
+        """
+        self.signing_key = signing_key
+        public_jwk = jwt.algorithms.RSAAlgorithm.to_jwk(signing_key.public_key(), as_dict=True)
+        self.jwks = {"keys": [{**public_jwk, "kid": GOOGLE_KEY_ID, "alg": "RS256"}]}
+        self.token_response = httpx2.Response(status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.token_requests: list[httpx2.Request] = []
+        self.transport = httpx2.MockTransport(self.handle)
+
+    def handle(self, request: httpx2.Request) -> httpx2.Response:
+        """Answer one request that Authlib sends to Google.
+
+        Args:
+            request: The request.
+
+        Returns:
+            The fake answer.
+
+        Raises:
+            AssertionError: If the request is not one that Google answers.
+        """
+        endpoint = (request.method, str(request.url))
+        if endpoint == ("GET", GOOGLE_METADATA_URL):
+            return httpx2.Response(
+                status.HTTP_200_OK,
+                json={
+                    "issuer": GOOGLE_ISSUER,
+                    "authorization_endpoint": GOOGLE_AUTHORIZE_URL,
+                    "token_endpoint": GOOGLE_TOKEN_URL,
+                    "jwks_uri": GOOGLE_JWKS_URL,
+                    "id_token_signing_alg_values_supported": ["RS256"],
+                },
+            )
+        if endpoint == ("GET", GOOGLE_JWKS_URL):
+            return httpx2.Response(status.HTTP_200_OK, json=self.jwks)
+        if endpoint == ("POST", GOOGLE_TOKEN_URL):
+            self.token_requests.append(request)
+            return self.token_response
+        raise AssertionError(f"Unexpected request to Google: {request.method} {request.url}")
+
+    def id_token(self, login_nonce: str, key: rsa.RSAPrivateKey | None = None, **overrides: Any) -> str:
+        """Build an ID token like Google's.
+
+        Args:
+            login_nonce: The nonce from the login redirect. It goes in the `nonce` claim, unless an
+                override changes that claim.
+            key: The signing key. The default is the key in the JWKS.
+            **overrides: Claim overrides. A claim set to OMIT is left out.
+
+        Returns:
+            The signed ID token.
+        """
+        now = datetime.now(UTC)
+        claims: dict[str, Any] = {
+            "iss": GOOGLE_ISSUER,
+            "aud": GOOGLE_CLIENT_ID,
+            "sub": "google-subject-123",
+            "email": "ada@example.com",
+            "email_verified": True,
+            "name": "Ada Lovelace",
+            "picture": "https://example.com/ada.png",
+            "nonce": login_nonce,
+            "iat": now,
+            "exp": now + timedelta(hours=1),
+        }
+        claims.update(overrides)
+        claims = {name: value for name, value in claims.items() if value is not OMIT}
+        signing_key = key if key is not None else self.signing_key
+        return jwt.encode(claims, signing_key, algorithm="RS256", headers={"kid": GOOGLE_KEY_ID})
+
+    def respond_with_id_token(self, login_nonce: str, key: rsa.RSAPrivateKey | None = None, **overrides: Any) -> None:
+        """Make the token endpoint return an access token and an ID token.
+
+        Args:
+            login_nonce: The nonce from the login redirect.
+            key: The signing key. The default is the key in the JWKS.
+            **overrides: Claim overrides for the ID token. A claim set to OMIT is left out.
+        """
+        self.respond(
+            status.HTTP_200_OK,
+            {
+                "access_token": "test-access-token",
+                "token_type": "Bearer",
+                "expires_in": 3600,
+                "id_token": self.id_token(login_nonce, key, **overrides),
+            },
+        )
+
+    def respond(self, status_code: int, body: dict[str, Any]) -> None:
+        """Make the token endpoint return any JSON answer.
+
+        Args:
+            status_code: The HTTP status code.
+            body: The JSON body.
+        """
+        self.token_response = httpx2.Response(status_code, json=body)
+
+
+@pytest.fixture(scope="session")
+def rsa_key() -> rsa.RSAPrivateKey:
+    """Create an RSA key once per run. Making one takes time.
+
+    Returns:
+        A 2048-bit RSA private key.
+    """
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+@pytest.fixture
+def other_rsa_key() -> rsa.RSAPrivateKey:
+    """Create an RSA key that is not in the fake JWKS.
+
+    Returns:
+        A 2048-bit RSA private key.
+    """
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+@pytest.fixture
+def fake_google(rsa_key: rsa.RSAPrivateKey) -> FakeGoogle:
+    """Fake Google's OIDC endpoints.
+
+    Args:
+        rsa_key: The key that signs the ID tokens.
+
+    Returns:
+        The fake Google.
+    """
+    return FakeGoogle(rsa_key)
+
+
+@pytest.fixture
+def google_settings(make_settings: Callable[..., Settings]) -> Settings:
+    """Build settings with Google sign-in turned on.
+
+    Args:
+        make_settings: Builds settings from the environment.
+
+    Returns:
+        The settings.
+    """
+    return make_settings(GOOGLE_CLIENT_ID=GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET="test-client-secret")
+
+
+@pytest.fixture
+def google_client(google_settings: Settings, fake_google: FakeGoogle) -> OAuthClient:
+    """Create the Google client from a registry with Google turned on. It talks to the fake Google.
+
+    Args:
+        google_settings: Settings with Google sign-in turned on.
+        fake_google: The fake Google.
+
+    Returns:
+        The Google client.
+    """
+    return OAuthRegistry(google_settings, transport=fake_google.transport).get(OAuthProvider.GOOGLE)
+
+
+@pytest.fixture
+def google_app(google_settings: Settings, google_client: OAuthClient) -> TestClient:
+    """Build a throwaway app that signs in with Google, to test the client without the real routes.
+
+    GET /login redirects to Google. GET /callback finishes the sign-in and returns the user info.
+
+    Args:
+        google_settings: Settings with Google sign-in turned on.
+        google_client: The Google client.
+
+    Returns:
+        A test client that does not follow redirects.
+    """
+    google_test_app = FastAPI()
+    add_session_middleware(google_test_app, google_settings)
+    register_exception_handlers(google_test_app, [BASE_EXCEPTION_MAPPINGS])
+
+    @google_test_app.get("/login")
+    async def login(request: Request) -> Response:
+        return await google_client.authorize_redirect(request, GOOGLE_CALLBACK_URL)
+
+    @google_test_app.get("/callback")
+    async def callback(request: Request) -> OAuthUserInfo:
+        return await google_client.fetch_user_info(request)
+
+    return TestClient(google_test_app, follow_redirects=False)
+
+
+@pytest.fixture
+def start_google_login(google_app: TestClient) -> Callable[[], dict[str, str]]:
+    """Start a sign-in on the throwaway Google app. The session cookie stays in the client.
+
+    Args:
+        google_app: The throwaway Google app.
+
+    Returns:
+        A function that calls GET /login and returns the query parameters of the redirect to Google.
+    """
+
+    def start() -> dict[str, str]:
+        response = google_app.get("/login")
+        return dict(parse_qsl(urlsplit(response.headers["location"]).query))
+
+    return start
