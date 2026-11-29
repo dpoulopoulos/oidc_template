@@ -745,6 +745,22 @@ def api_client(
 
 
 @pytest.fixture
+def db_client(
+    make_api_client: Callable[[OAuthRegistry], TestClient], make_settings: Callable[..., Settings]
+) -> TestClient:
+    """Build a test client for the real app on the test's database session, with no provider set up.
+
+    Args:
+        make_api_client: Builds test clients for the real app.
+        make_settings: Builds settings from the environment.
+
+    Returns:
+        A test client that does not follow redirects.
+    """
+    return make_api_client(OAuthRegistry(make_settings()))
+
+
+@pytest.fixture
 def start_api_login(api_client: TestClient) -> Callable[[], dict[str, str]]:
     """Start a Google sign-in on the real app. The session cookie stays in the client.
 

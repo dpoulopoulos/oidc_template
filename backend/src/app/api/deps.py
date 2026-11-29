@@ -9,7 +9,7 @@ from app.core.db import engine
 from app.exceptions import AuthenticationError, NotFoundError, PermissionDeniedError
 from app.models import OAuthProvider, User
 from app.providers import OAuthClient, OAuthRegistry, oauth_registry
-from app.services import AuthService
+from app.services import AuthService, UserService
 
 
 def get_db() -> Generator[Session]:
@@ -75,6 +75,21 @@ def get_auth_service(session: SessionDep) -> AuthService:
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+
+
+def get_user_service(session: SessionDep) -> UserService:
+    """Give a users service on the request's database session.
+
+    Args:
+        session: The request's database session.
+
+    Returns:
+        A users service.
+    """
+    return UserService(session)
+
+
+UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 
 
 # auto_error=False lets get_current_user refuse a missing or non-Bearer header with the same 401 as a
