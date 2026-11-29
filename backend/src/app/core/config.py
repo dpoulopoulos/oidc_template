@@ -81,6 +81,7 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str | None = None
     OAUTH_STATE_EXPIRE_MINUTES: int = 10
     LOGIN_CODE_EXPIRE_SECONDS: int = 60
+    LINK_EXPIRE_SECONDS: int = 60
     FRONTEND_AUTH_CALLBACK_PATH: str = "/auth/callback"
 
     @computed_field  # type: ignore[prop-decorator]

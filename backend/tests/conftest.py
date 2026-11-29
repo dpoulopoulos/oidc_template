@@ -453,6 +453,32 @@ def make_token() -> Callable[..., str]:
 
 
 @pytest.fixture
+def make_link_code(make_token: Callable[..., str]) -> Callable[..., str]:
+    """Build link codes by hand, to test how decode_link_code treats codes that create_link_code never makes.
+
+    Args:
+        make_token: Builds tokens by hand.
+
+    Returns:
+        A factory that takes claim overrides as keyword arguments. By default it builds a valid link
+        code for a new user ID and a Google identity. A claim set to OMIT is left out.
+    """
+
+    def factory(**overrides: Any) -> str:
+        claims: dict[str, Any] = {
+            "type": TokenType.LINK_CODE.value,
+            "provider": OAuthProvider.GOOGLE.value,
+            "provider_subject": "google-subject-123",
+            "email": "ada@example.com",
+            "email_authoritative": True,
+        }
+        claims.update(overrides)
+        return make_token(**claims)
+
+    return factory
+
+
+@pytest.fixture
 def omit() -> object:
     """Give the marker that tells make_token to leave a claim out.
 
