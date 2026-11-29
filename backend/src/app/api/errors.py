@@ -6,7 +6,14 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ExceptionHandler
 
-from app.exceptions import AuthenticationError, ConflictError, NotFoundError, ServiceError, ValidationError
+from app.exceptions import (
+    AuthenticationError,
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    ServiceError,
+    ValidationError,
+)
 
 type ExceptionMapping = Mapping[type[ServiceError], int]
 
@@ -16,6 +23,7 @@ BASE_EXCEPTION_MAPPINGS: ExceptionMapping = {
     NotFoundError: status.HTTP_404_NOT_FOUND,
     ValidationError: status.HTTP_400_BAD_REQUEST,
     AuthenticationError: status.HTTP_401_UNAUTHORIZED,
+    PermissionDeniedError: status.HTTP_403_FORBIDDEN,
     ConflictError: status.HTTP_409_CONFLICT,
 }
 
@@ -27,11 +35,13 @@ def create_error_handler(status_code: int) -> Callable[[Request, ServiceError], 
         status_code: The HTTP status code of the response.
 
     Returns:
-        A handler that responds with {"detail": <error message>}.
+        A handler that responds with {"detail": <error message>}. A 401 response also tells the client to
+        send a Bearer token, as RFC 6750 asks.
     """
+    headers = {"WWW-Authenticate": "Bearer"} if status_code == status.HTTP_401_UNAUTHORIZED else None
 
     def handler(_: Request, exc: ServiceError) -> Response:
-        return JSONResponse(status_code=status_code, content={"detail": exc.message})
+        return JSONResponse(status_code=status_code, content={"detail": exc.message}, headers=headers)
 
     return handler
 

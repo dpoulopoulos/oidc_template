@@ -4,7 +4,14 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 
-from app.exceptions import AuthenticationError, ConflictError, NotFoundError, ServiceError, ValidationError
+from app.exceptions import (
+    AuthenticationError,
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    ServiceError,
+    ValidationError,
+)
 
 MakeErrorClient = Callable[..., TestClient]
 
@@ -15,6 +22,7 @@ MakeErrorClient = Callable[..., TestClient]
         (NotFoundError("User"), status.HTTP_404_NOT_FOUND, "User not found."),
         (ValidationError("Bad input."), status.HTTP_400_BAD_REQUEST, "Bad input."),
         (AuthenticationError(), status.HTTP_401_UNAUTHORIZED, "Could not validate the credentials."),
+        (PermissionDeniedError(), status.HTTP_403_FORBIDDEN, "You do not have permission to do this."),
         (
             ConflictError("User", "a@b.com"),
             status.HTTP_409_CONFLICT,
@@ -29,6 +37,18 @@ def test_maps_base_errors_to_json(
 
     assert response.status_code == status_code
     assert response.json() == {"detail": detail}
+
+
+def test_asks_for_a_bearer_token_on_a_401(make_error_client: MakeErrorClient) -> None:
+    response = make_error_client(AuthenticationError()).get("/boom")
+
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_does_not_ask_for_a_token_on_other_errors(make_error_client: MakeErrorClient) -> None:
+    response = make_error_client(PermissionDeniedError()).get("/boom")
+
+    assert "www-authenticate" not in response.headers
 
 
 def test_subclass_uses_the_parent_mapping(
