@@ -1,9 +1,15 @@
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
 
+from app.api.errors import BASE_EXCEPTION_MAPPINGS, ExceptionMapping, register_exception_handlers
 from app.core.config import Settings
+from app.exceptions import NotFoundError, ServiceError
+from app.main import app
 
 
 @pytest.fixture
@@ -51,5 +57,72 @@ def make_settings(base_settings_env: None) -> Callable[..., Settings]:  # noqa: 
 
     def factory(**overrides: Any) -> Settings:
         return Settings(_env_file=None, **overrides)  # type: ignore[call-arg]
+
+    return factory
+
+
+@pytest.fixture
+def client() -> Generator[TestClient]:
+    """Give a test client for the application, with its startup and shutdown events run.
+
+    Yields:
+        A test client.
+    """
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+class WidgetNotFoundError(NotFoundError):
+    """A NotFoundError subclass, to test how handlers pick a mapping for subclasses."""
+
+    def __init__(self) -> None:
+        super().__init__("Widget")
+
+
+@pytest.fixture
+def widget_not_found_error() -> NotFoundError:
+    """Create an error whose class is a subclass of NotFoundError.
+
+    Returns:
+        A WidgetNotFoundError.
+    """
+    return WidgetNotFoundError()
+
+
+@pytest.fixture
+def make_error_client() -> Callable[..., TestClient]:
+    """Build a throwaway app with one route, GET /boom, that raises a given error.
+
+    Returns:
+        A factory that takes the error and any extra exception mappings, and returns a test client.
+        The client returns server errors as 500 responses instead of raising them.
+    """
+
+    def factory(error: ServiceError, *extra_mappings: ExceptionMapping) -> TestClient:
+        error_app = FastAPI()
+        register_exception_handlers(error_app, [BASE_EXCEPTION_MAPPINGS, *extra_mappings])
+
+        @error_app.get("/boom")
+        def boom() -> None:
+            raise error
+
+        return TestClient(error_app, raise_server_exceptions=False)
+
+    return factory
+
+
+@pytest.fixture
+def make_route() -> Callable[[list[str]], APIRoute]:
+    """Build an API route named get_thing with the given tags.
+
+    Returns:
+        A factory that takes the tags and returns the route.
+    """
+
+    def factory(tags: list[str]) -> APIRoute:
+        def get_thing() -> None:
+            return None
+
+        return APIRoute("/thing", get_thing, tags=list(tags))
 
     return factory
