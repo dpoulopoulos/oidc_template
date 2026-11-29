@@ -8,18 +8,6 @@
 
 Closes #
 
-## 🏷️ Type of change
-
-- [ ] 🐛 Bug fix
-- [ ] ✨ New feature
-- [ ] 🔑 New OAuth provider
-- [ ] ♻️ Refactor (no change in behavior)
-- [ ] 📚 Documentation
-- [ ] 🧪 Tests
-- [ ] 🤖 CI / tooling
-- [ ] 📦 Dependency update
-- [ ] 💥 Breaking change (API, settings or database schema)
-
 ## 🛠️ What changed
 
 <!-- List the main changes, layer by layer where it helps. -->
