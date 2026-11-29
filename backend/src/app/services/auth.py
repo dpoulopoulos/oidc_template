@@ -1,0 +1,131 @@
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session
+
+from app.core.security import TokenType, create_session_token, decode_token
+from app.exceptions import AuthenticationError
+from app.models import Identity, OAuthProvider, OAuthUserInfo, User
+from app.repositories import IdentityRepository, UserRepository
+
+
+class AuthService:
+    """Sign users in with a provider's profile, and swap login codes for session tokens."""
+
+    def __init__(self, session: Session) -> None:
+        """Initialize the service.
+
+        Args:
+            session: The database session. The service commits it.
+        """
+        self.session = session
+        self.users = UserRepository(session)
+        self.identities = IdentityRepository(session)
+
+    def sign_in(self, provider: OAuthProvider, info: OAuthUserInfo) -> User:
+        """Find or create the user for a provider's verified profile.
+
+        The identity (provider and subject) is the first match. If there is none, the identity is linked
+        to the user with the same email, or to a new user. Linking by email needs an email that the
+        provider is authoritative for: otherwise the previous owner of a mailbox could take the account
+        of its new owner.
+
+        Args:
+            provider: The provider that signed the user in.
+            info: The profile from the provider's ID token.
+
+        Returns:
+            The signed-in user.
+
+        Raises:
+            AuthenticationError: If the email is not verified, the email matches a user but the provider is
+                not authoritative for it, the user is inactive, or a concurrent sign-in created the same
+                user or identity first. Nothing is written.
+        """
+        if not info.email_verified:
+            raise AuthenticationError
+
+        try:
+            user = self._find_or_link_user(provider, info)
+            self.session.commit()
+        except IntegrityError as exc:
+            # A concurrent sign-in for the same account or email committed first. Its rows are safe; this
+            # one fails, and the user can sign in again.
+            self.session.rollback()
+            raise AuthenticationError from exc
+        self.users.refresh(user)
+        return user
+
+    def _find_or_link_user(self, provider: OAuthProvider, info: OAuthUserInfo) -> User:
+        """Find the user of a profile, and stage the identity changes. Does not commit.
+
+        Args:
+            provider: The provider that signed the user in.
+            info: The profile from the provider's ID token, with a verified email.
+
+        Returns:
+            The user.
+
+        Raises:
+            AuthenticationError: If the email matches a user but the provider is not authoritative for it,
+                or the user is inactive.
+            sqlalchemy.exc.IntegrityError: If a concurrent sign-in created the same user or identity.
+        """
+        identity = self.identities.get_by_provider_subject(provider, info.subject)
+        if identity is not None:
+            self._check_active(identity.user)
+            # The provider owns the identity's email, so keep it up to date.
+            identity.email = info.email
+            self.identities.add(identity)
+            return identity.user
+
+        existing = self.users.get_by_email(info.email)
+        if existing is not None and not info.email_authoritative:
+            raise AuthenticationError
+        user = existing or self._create_user(info)
+        self._check_active(user)
+        self.identities.add(
+            Identity(user_id=user.id, provider=provider, provider_subject=info.subject, email=info.email)
+        )
+        return user
+
+    def exchange_login_code(self, code: str) -> str:
+        """Swap a login code for a session token.
+
+        Args:
+            code: The login code from the callback redirect.
+
+        Returns:
+            A new session token for the code's user.
+
+        Raises:
+            AuthenticationError: If the code is not a valid login code, or its user no longer exists or
+                is inactive.
+        """
+        user = self.users.get_by_id(decode_token(code, TokenType.LOGIN_CODE))
+        if user is None:
+            raise AuthenticationError
+        self._check_active(user)
+        return create_session_token(user.id)
+
+    def _create_user(self, info: OAuthUserInfo) -> User:
+        """Create a user from a provider's profile. Flushes, but does not commit.
+
+        Args:
+            info: The profile.
+
+        Returns:
+            The new user.
+        """
+        return self.users.save(User(email=info.email, full_name=info.full_name, avatar_url=info.avatar_url))
+
+    @staticmethod
+    def _check_active(user: User) -> None:
+        """Refuse an inactive user.
+
+        Args:
+            user: The user.
+
+        Raises:
+            AuthenticationError: If the user is inactive.
+        """
+        if not user.is_active:
+            raise AuthenticationError

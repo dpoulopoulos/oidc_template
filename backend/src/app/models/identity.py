@@ -61,3 +61,6 @@ class OAuthUserInfo(SQLModel):
     email_verified: bool
     full_name: str | None = Field(default=None, max_length=NAME_MAX_LENGTH)
     avatar_url: str | None = Field(default=None, max_length=URL_MAX_LENGTH)
+    # True only when the provider owns the email's domain. A verified email at another domain only shows
+    # that the user owned the mailbox when the provider checked it: the mailbox can have a new owner now.
+    email_authoritative: bool = False
