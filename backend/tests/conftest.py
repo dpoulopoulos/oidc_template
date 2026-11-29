@@ -453,6 +453,32 @@ def make_token() -> Callable[..., str]:
 
 
 @pytest.fixture
+def make_link_code(make_token: Callable[..., str]) -> Callable[..., str]:
+    """Build link codes by hand, to test how decode_link_code treats codes that create_link_code never makes.
+
+    Args:
+        make_token: Builds tokens by hand.
+
+    Returns:
+        A factory that takes claim overrides as keyword arguments. By default it builds a valid link
+        code for a new user ID and a Google identity. A claim set to OMIT is left out.
+    """
+
+    def factory(**overrides: Any) -> str:
+        claims: dict[str, Any] = {
+            "type": TokenType.LINK_CODE.value,
+            "provider": OAuthProvider.GOOGLE.value,
+            "provider_subject": "google-subject-123",
+            "email": "ada@example.com",
+            "email_authoritative": True,
+        }
+        claims.update(overrides)
+        return make_token(**claims)
+
+    return factory
+
+
+@pytest.fixture
 def omit() -> object:
     """Give the marker that tells make_token to leave a claim out.
 
@@ -817,3 +843,47 @@ def protected_client(db_session: Session) -> TestClient:
         return user.id
 
     return TestClient(protected_app)
+
+
+@pytest.fixture
+def link_through_google(
+    api_client: TestClient, fake_google: FakeGoogle, make_auth_headers: Callable[[User], dict[str, str]]
+) -> Callable[..., TestClient]:
+    """Run the link flow on the real app up to the callback, as the frontend and the browser would.
+
+    Args:
+        api_client: The test client for the real app. It plays the browser, and keeps the session cookie.
+        fake_google: The fake Google.
+        make_auth_headers: Builds the Authorization header for a user.
+
+    Returns:
+        A function that takes the user who starts the link and any ID token claim overrides, and returns
+        the callback's response.
+    """
+
+    def run(user: User, **id_token_overrides: Any) -> Any:
+        start = api_client.post(f"{settings.API_V1_STR}/auth/link/google", headers=make_auth_headers(user))
+        # The URL is on BACKEND_HOST. Open only its path, so the session cookie stays on the test host.
+        link_url = urlsplit(start.json()["url"])
+        to_google = api_client.get(f"{link_url.path}?{link_url.query}")
+        params = dict(parse_qsl(urlsplit(to_google.headers["location"]).query))
+        fake_google.respond_with_id_token(params["nonce"], **id_token_overrides)
+        return api_client.get(
+            f"{settings.API_V1_STR}/auth/callback/google", params={"code": "test-code", "state": params["state"]}
+        )
+
+    return run
+
+
+@pytest.fixture
+def read_fragment() -> Callable[[Any], dict[str, str]]:
+    """Read the fragment parameters of a redirect to the frontend.
+
+    Returns:
+        A function that takes a redirect response, and returns the parameters after the "#".
+    """
+
+    def read(response: Any) -> dict[str, str]:
+        return dict(parse_qsl(urlsplit(response.headers["location"]).fragment))
+
+    return read

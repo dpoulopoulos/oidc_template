@@ -1,3 +1,4 @@
+from .auth_exceptions import IdentityInUseError
 from .base_exceptions import (
     AuthenticationError,
     ConflictError,
@@ -10,6 +11,7 @@ from .base_exceptions import (
 __all__ = [
     "AuthenticationError",
     "ConflictError",
+    "IdentityInUseError",
     "NotFoundError",
     "PermissionDeniedError",
     "ServiceError",

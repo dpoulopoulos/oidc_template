@@ -4,7 +4,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from pydantic import EmailStr
-from sqlalchemy import Enum, UniqueConstraint
+from sqlalchemy import Enum, UniqueConstraint, false
 from sqlmodel import Field, Relationship, SQLModel
 
 from .mixins import CreatedAtMixin, PrimaryKeyMixin, UpdatedAtMixin
@@ -40,6 +40,10 @@ class Identity(PrimaryKeyMixin, CreatedAtMixin, UpdatedAtMixin, SQLModel, table=
     provider_subject: str = Field(max_length=SUBJECT_MAX_LENGTH)
     # The email that the provider reported at the last sign-in.
     email: EmailStr = Field(max_length=EMAIL_MAX_LENGTH)
+    # Whether the provider was authoritative for that email (see OAuthUserInfo). Sign-in links a new
+    # identity to a user by email only when all of the user's identities were authoritative. The server
+    # default also fills the rows that existed before this column.
+    email_authoritative: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
 
     user: "User" = Relationship(back_populates="identities")
 
