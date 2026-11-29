@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Secrets
+.env
+
+# Tooling caches and reports
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
