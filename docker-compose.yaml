@@ -1,0 +1,50 @@
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    healthcheck:
+      # $$ stops compose from expanding the variables, so the container's shell expands them.
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      retries: 5
+      start_period: 30s
+      timeout: 10s
+    volumes:
+      - app-db-data:/var/lib/postgresql
+    env_file:
+      - ./.env
+    ports:
+      # Published for tests and tools on the host, on POSTGRES_PORT from .env. Bound to loopback so
+      # the database, with its development password, is not reachable from the network.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+  backend:
+    build:
+      context: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+        restart: true
+    env_file:
+      - ./.env
+    environment:
+      # Reach the database over the compose network, on the container port, not on the host's
+      # localhost and POSTGRES_PORT.
+      POSTGRES_SERVER: db
+      POSTGRES_PORT: 5432
+    ports:
+      - "8000:8000"
+    develop:
+      watch:
+        # Code changes are copied into the running container. The dev server reloads them.
+        - action: sync
+          path: ./backend/src/app
+          target: /app/src/app
+        # Dependency changes need a new image.
+        - action: rebuild
+          path: ./backend/pyproject.toml
+        - action: rebuild
+          path: ./backend/uv.lock
+
+volumes:
+  app-db-data:
