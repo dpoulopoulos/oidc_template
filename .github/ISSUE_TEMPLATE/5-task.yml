@@ -1,26 +1,13 @@
 name: 🧹 Task / maintenance
 description: Refactoring, tech debt, dependency updates, tests or other chores.
 title: "🧹 [Task]: "
+labels: ["chore"]
 body:
   - type: markdown
     attributes:
       value: |
         ## 🧹 Housekeeping
         Work that keeps the codebase healthy. No new behavior for users. 🛠️
-
-  - type: dropdown
-    id: kind
-    attributes:
-      label: 🏷️ Kind of task
-      options:
-        - ♻️ Refactor
-        - 📦 Dependency update
-        - 🧪 Tests
-        - 🤖 CI / tooling
-        - 🧱 Tech debt
-        - 🔧 Other
-    validations:
-      required: true
 
   - type: textarea
     id: description

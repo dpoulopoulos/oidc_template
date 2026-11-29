@@ -18,18 +18,6 @@ body:
     validations:
       required: true
 
-  - type: dropdown
-    id: kind
-    attributes:
-      label: 🏷️ What kind of problem?
-      options:
-        - 🕳️ Missing
-        - ❌ Wrong or out of date
-        - 😵 Unclear
-        - ✏️ Typo
-    validations:
-      required: true
-
   - type: textarea
     id: description
     attributes:
