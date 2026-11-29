@@ -4,6 +4,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.api.errors import BASE_EXCEPTION_MAPPINGS, register_exception_handlers
 from app.api.main import api_router
+from app.api.session import add_session_middleware
 from app.core.config import settings
 
 
@@ -35,6 +36,8 @@ if settings.all_cors_origins:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+add_session_middleware(app, settings)
 
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
