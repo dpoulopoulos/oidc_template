@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, make_url, text
 from sqlmodel import Field, Session, SQLModel
 
+from app.api.deps import get_db, get_oauth_registry
 from app.api.errors import BASE_EXCEPTION_MAPPINGS, ExceptionMapping, register_exception_handlers
 from app.api.session import add_session_middleware
 from app.core.config import Settings, settings
@@ -686,6 +687,63 @@ def start_google_login(google_app: TestClient) -> Callable[[], dict[str, str]]:
 
     def start() -> dict[str, str]:
         response = google_app.get("/login")
+        return dict(parse_qsl(urlsplit(response.headers["location"]).query))
+
+    return start
+
+
+@pytest.fixture
+def make_api_client(db_session: Session) -> Generator[Callable[[OAuthRegistry], TestClient]]:
+    """Build test clients for the real app, on the test's database session and a given OAuth registry.
+
+    The overrides are removed when the test ends.
+
+    Args:
+        db_session: The test's database session. Every request uses it.
+
+    Yields:
+        A factory that takes the OAuth registry, and returns a test client that does not follow redirects.
+    """
+
+    def factory(registry: OAuthRegistry) -> TestClient:
+        app.dependency_overrides[get_db] = lambda: db_session
+        app.dependency_overrides[get_oauth_registry] = lambda: registry
+        return TestClient(app, follow_redirects=False)
+
+    yield factory
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def api_client(
+    make_api_client: Callable[[OAuthRegistry], TestClient], google_settings: Settings, fake_google: FakeGoogle
+) -> TestClient:
+    """Build a test client for the real app, with Google turned on and faked.
+
+    Args:
+        make_api_client: Builds test clients for the real app.
+        google_settings: Settings with Google sign-in turned on.
+        fake_google: The fake Google.
+
+    Returns:
+        A test client that does not follow redirects.
+    """
+    return make_api_client(OAuthRegistry(google_settings, transport=fake_google.transport))
+
+
+@pytest.fixture
+def start_api_login(api_client: TestClient) -> Callable[[], dict[str, str]]:
+    """Start a Google sign-in on the real app. The session cookie stays in the client.
+
+    Args:
+        api_client: The test client for the real app.
+
+    Returns:
+        A function that calls the login route and returns the query parameters of the redirect to Google.
+    """
+
+    def start() -> dict[str, str]:
+        response = api_client.get(f"{settings.API_V1_STR}/auth/login/google")
         return dict(parse_qsl(urlsplit(response.headers["location"]).query))
 
     return start

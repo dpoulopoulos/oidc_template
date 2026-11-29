@@ -3,6 +3,7 @@ from sqlmodel import SQLModel
 # Alembic reads SQLModel.metadata from this package. Import every table model here,
 # or autogenerate will not see it.
 from .identity import Identity, IdentityPublic, OAuthProvider, OAuthUserInfo
+from .token import LoginCodeExchange, SessionToken
 from .user import User, UserPublic, UsersPublic, UserUpdate, UserUpdateMe
 
 
@@ -15,10 +16,12 @@ class Message(SQLModel):
 __all__ = [
     "Identity",
     "IdentityPublic",
+    "LoginCodeExchange",
     "Message",
     "OAuthProvider",
     "OAuthUserInfo",
     "SQLModel",
+    "SessionToken",
     "User",
     "UserPublic",
     "UserUpdate",
